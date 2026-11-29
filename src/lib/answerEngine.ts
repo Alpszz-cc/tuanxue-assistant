@@ -7,7 +7,6 @@ import { categoryOf, documentSegments, normalize, retrieve } from './retrieval';
 export interface AnswerRequest {
   question: string;
   docs: KbDoc[];
-  deepSeekKey: string;
   signal?: AbortSignal;
   previousQuestion?: string;
 }
@@ -41,21 +40,35 @@ function relevantHits(request: AnswerRequest): ReferenceHit[] {
   if (pureIdentity.test(request.question.trim())) return [];
   const question = searchQuestion(request);
   const normalized = normalize(question);
-  const ranked = retrieve(question, request.docs, 20);
-  const year = question.match(/20\d{2}(?=年|届|度|\D|$)/)?.[0];
-  const focalTopic = normalized.match(/国家励志奖学金|国家奖学金|组织关系转接|综合素质测评/)?.[0];
-  const exactDocs = focalTopic ? request.docs.filter((doc) => doc.source !== 'seed' && normalize(doc.title).includes(focalTopic)) : [];
-  const matchingYearDocs = year ? exactDocs.filter((doc) => doc.title.includes(year)) : [];
-  const preferred = matchingYearDocs.length ? matchingYearDocs : year ? [] : exactDocs;
-  const candidates = preferred
-    .map((doc) => ({ doc, best: ranked.find((hit) => hit.docId === doc.id)?.score ?? 0 }))
-    .sort((a,b) => b.best - a.best || b.doc.updatedAt-a.doc.updatedAt);
+  // Uploaded files are policy evidence. Notices remain available for notice questions
+  // only; demo notices and ticket-derived material cannot answer institutional rules.
+  const isNoticeQuestion = /通知|赛事|比赛|活动|报名|立项|PPT|讲座|演出/u.test(request.question);
+  const activeDocs = request.docs.filter((doc) => doc.source === 'upload' ||
+    (doc.source === 'notice' && isNoticeQuestion));
+  const totalLength = activeDocs.reduce((total, doc) => total + doc.content.length, 0);
   const picked: ReferenceHit[] = [];
   const seen = new Set<string>();
   const add = (hit: ReferenceHit) => {
     const hash = hit.docId + '\0' + hit.snippet;
     if (!seen.has(hash) && picked.length < 10) { seen.add(hash); picked.push(hit); }
   };
+  // This MVP normally has one modest policy. Send all uploaded documents whole when
+  // they fit, so every clause and dynamically uploaded test file is available.
+  if (activeDocs.length && totalLength <= 20_000) {
+    for (const doc of activeDocs) for (const text of chunkText(doc.content)) {
+      picked.push({ docId: doc.id, title: doc.title, snippet: text, score: 1 });
+    }
+    return picked;
+  }
+  const ranked = retrieve(question, activeDocs, 20);
+  const year = question.match(/20\d{2}(?=年|届|度|\D|$)/)?.[0];
+  const focalTopic = normalized.match(/国家励志奖学金|国家奖学金|组织关系转接|综合素质测评/)?.[0];
+  const exactDocs = focalTopic ? activeDocs.filter((doc) => normalize(doc.title).includes(focalTopic)) : [];
+  const matchingYearDocs = year ? exactDocs.filter((doc) => doc.title.includes(year)) : [];
+  const preferred = matchingYearDocs.length ? matchingYearDocs : year ? [] : exactDocs;
+  const candidates = preferred
+    .map((doc) => ({ doc, best: ranked.find((hit) => hit.docId === doc.id)?.score ?? 0 }))
+    .sort((a,b) => b.best - a.best || b.doc.updatedAt-a.doc.updatedAt);
   if (candidates.length) {
     const doc = candidates[0].doc;
     const hits = ranked.filter((hit) => hit.docId === doc.id);
@@ -102,10 +115,8 @@ function decodeReply(raw: string): ModelReply {
   return { kind, text: text.trim(), sourceIds };
 }
 export async function answer(request: AnswerRequest): Promise<AnswerResult> {
-  const key = request.deepSeekKey?.trim();
-  if (!key) throw new Error('请先连接 DeepSeek，再提问。');
   const hits = relevantHits(request);
-  const raw = await chatCompletion(buildMessages(request, hits), { deepSeekKey: key, signal: request.signal, jsonOutput: true });
+  const raw = await chatCompletion(buildMessages(request, hits), { provider: 'deepseek', signal: request.signal, jsonOutput: true });
   const base = { category: categoryOf(request.question), sources: [] };
   const identity = { ...base, content: IDENTITY_REPLY, kind: 'identity' as const };
   if (pureIdentity.test(request.question.trim())) return identity;

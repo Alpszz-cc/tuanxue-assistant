@@ -5,11 +5,29 @@ import { SEED_DOCS, SEED_NOTICES, SEED_QALOGS } from '../src/data/seed';
 
 assert.equal(splitDoc(SEED_DOCS[0]).length, 8);
 assert.ok(retrieve('志愿服务在综测里怎么加分', SEED_DOCS, 2).length <= 2);
-const custom = [{ ...SEED_DOCS[0], id: 'changed', content: '第二条 志愿服务每满10小时加1分。' }];
-const configured = { deepSeekKey: 'mock-key', question: '志愿服务在综测里怎么加分' };
+const custom = [{ ...SEED_DOCS[0], id: 'changed', title: '武汉大学哲学学院综合素质测评实施细则（2022修订版）', source: 'upload' as const, content: '第二条 志愿服务每满10小时加1分。' }];
+const configured = { question: '志愿服务在综测里怎么加分' };
+const seedOnly = JSON.parse(buildMessages({ ...configured, docs: SEED_DOCS })[1].content);
+assert.equal(seedOnly.references.length, 0);
+assert.ok(buildMessages({ ...configured, docs: [] })[0].content.includes('不得从“某期限后不允许办理”反推出'));
 assert.ok(buildMessages({ ...configured, docs: custom })[1].content.includes('10小时'));
 assert.ok(!buildMessages({ ...configured, docs: custom })[1].content.includes('4小时'));
 assert.ok(!buildMessages({ ...configured, docs: [] })[1].content.includes('10小时'));
+const nonPolicyDocs = [
+  { ...custom[0], id: 'notice-only', source: 'notice' as const },
+  { ...custom[0], id: 'ticket-only', source: 'ticket' as const },
+];
+assert.equal(JSON.parse(buildMessages({ ...configured, docs: nonPolicyDocs })[1].content).references.length, 0);
+const mixedReferences = JSON.parse(buildMessages({ ...configured, docs: [...SEED_DOCS, ...custom] })[1].content).references;
+assert.equal(mixedReferences.length, 1);
+assert.equal(mixedReferences[0].title, custom[0].title);
+assert.ok(!mixedReferences[0].sample);
+assert.ok(mixedReferences[0].excerpt.includes(custom[0].content));
+const wholePolicy = { ...custom[0], content: '第一条 测评流程。'.repeat(1700) + '\n第二十七条 文末规则不漏。' };
+const genericQuestion = { question: '公示结束后还能补交材料吗？', docs: [wholePolicy] };
+const wholeContext = JSON.parse(buildMessages(genericQuestion)[1].content).references;
+assert.ok(wholeContext.length > 10, 'full-text mode must not apply the retrieval result cap');
+assert.ok(wholeContext.some((item: {excerpt:string}) => item.excerpt.includes('第二十七条 文末规则不漏。')));
 console.log('PASS: segmentation, dynamically uploaded facts in model context, and prompt separation');
 
 const { ticketDocument, dashboardMetrics } = await import('../src/lib/admin');
@@ -20,7 +38,7 @@ const saved = ticketDocument(ticket);
 assert.equal(saved.content, `问：${ticket.question}\n答：${ticket.reply}`);
 assert.equal(saved.category, ticket.category);
 assert.equal(saved.source, 'ticket');
-assert.ok(buildMessages({ ...configured, question: ticket.question, docs: [...SEED_DOCS, saved] })[1].content.includes(ticket.reply));
+assert.ok(!buildMessages({ ...configured, question: ticket.question, docs: [...SEED_DOCS, saved] })[1].content.includes(ticket.reply));
 const now = new Date(2026, 9, 16, 12).getTime();
 const metrics = dashboardMetrics([
   { id: 'today', studentId: 'stu001', question: 'a', category: '其他', resolvedByAI: true, createdAt: now },
@@ -31,7 +49,7 @@ const metrics = dashboardMetrics([
   { id: 'n2', title: '干部', content: 'b', type: '通知', audience: '学生会干部', publisher: '王老师', createdAt: now, readBy: ['stu001'] },
 ], now);
 assert.equal(metrics.today, 1); assert.equal(metrics.aiRate, 50); assert.equal(metrics.pending, 1); assert.equal(metrics.readRate, 75);
-console.log('PASS: ticket→FAQ→model context; dashboard time windows and audience read ratios');
+console.log('PASS: ticket replies excluded from policy context; dashboard time windows and audience read ratios');
 
 const { readFileSync } = await import('node:fs');
 for (const doc of SEED_DOCS) {
