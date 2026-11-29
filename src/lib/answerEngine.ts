@@ -114,9 +114,11 @@ function decodeReply(raw: string): ModelReply {
       !Array.isArray(sourceIds) || !sourceIds.every((id) => Number.isInteger(id) && id > 0)) throw error();
   return { kind, text: text.trim(), sourceIds };
 }
-export async function answer(request: AnswerRequest): Promise<AnswerResult> {
+export async function answer(request: AnswerRequest & { deepSeekKey: string }): Promise<AnswerResult> {
+  const key = request.deepSeekKey?.trim();
+  if (!key) throw new Error('请先连接 DeepSeek，再提问。');
   const hits = relevantHits(request);
-  const raw = await chatCompletion(buildMessages(request, hits), { provider: 'deepseek', signal: request.signal, jsonOutput: true });
+  const raw = await chatCompletion(buildMessages(request, hits), { deepSeekKey: key, signal: request.signal, jsonOutput: true });
   const base = { category: categoryOf(request.question), sources: [] };
   const identity = { ...base, content: IDENTITY_REPLY, kind: 'identity' as const };
   if (pureIdentity.test(request.question.trim())) return identity;

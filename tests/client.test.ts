@@ -14,12 +14,15 @@ try {
   globalThis.fetch = async () => new Response('event: hermes.tool.progress\ndata: {"content":"SECRET-PROGRESS"}\n\ndata: {"choices":[{"delta":{"content":"你好"}}]}\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
   assert.equal(await chatCompletion([], { onToken: (text) => streamed += text, onProgress: () => progress++ }), '你好');
   assert.equal(progress, 1); assert.equal(streamed, '你好');
-  const directRequest = { question: '志愿服务在综测里怎么加分', docs: [POLICY_DOC] };
+  const fakeKey = 'fixture-not-a-secret';
+  const directRequest = { question: '志愿服务在综测里怎么加分', docs: [POLICY_DOC], deepSeekKey: fakeKey };
   let networkCalls = 0;
   globalThis.fetch = async () => { networkCalls++; throw new Error('network down'); };
+  await assert.rejects(answer({...directRequest, deepSeekKey: ' '}), /请先连接/);
+  assert.equal(networkCalls, 0);
   await assert.rejects(answer(directRequest), /network down/);
   assert.equal(networkCalls, 1);
-  for (const [status, error] of [[401, /鉴权失败/], [402, /余额不足/], [429, /过于频繁/], [503, /未配置 DEEPSEEK_API_KEY/]] as const) {
+  for (const [status, error] of [[401, /鉴权失败/], [402, /余额不足/], [429, /过于频繁/], [503, /服务暂不可用/]] as const) {
     globalThis.fetch = async () => new Response('', { status });
     await assert.rejects(answer(directRequest), error);
   }
@@ -34,7 +37,7 @@ try {
   });
   await assert.rejects(chatCompletion([], { timeoutMs: 10 }), /Aborted/);
   const controller = new AbortController(); controller.abort();
-  await assert.rejects(answer({ question: 'a', docs: [], signal: controller.signal }), /Aborted/);
+  await assert.rejects(answer({ question: 'a', docs: [], deepSeekKey: fakeKey, signal: controller.signal }), /Aborted/);
 } finally { globalThis.fetch = originalFetch; }
 const messages = buildMessages({ question: 'a', docs: SEED_DOCS });
 assert.equal(messages.length, 2);
@@ -56,22 +59,23 @@ try {
 } finally { globalThis.fetch = originalFetch; }
 console.log('PASS: online JSON draft, validation, offline sample and unavailable-agent fallback');
 
-const { testDeepSeekConnection } = await import('../src/lib/hermesClient');
+const { testDeepSeekKey } = await import('../src/lib/hermesClient');
+const fakeKey = 'fixture-not-a-secret';
 try {
   globalThis.fetch = async (url, init) => {
-    assert.equal(url, '/deepseek/models');
-    assert.equal(new Headers(init?.headers).get('authorization'), null);
+    assert.equal(url, 'https://api.deepseek.com/models');
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer ' + fakeKey);
     return new Response(JSON.stringify({ data: [{ id: 'deepseek-flash' }] }));
   };
-  await testDeepSeekConnection();
-  globalThis.fetch = async () => new Response('', { status: 503 });
-  await assert.rejects(testDeepSeekConnection(), /未配置 DEEPSEEK_API_KEY/);
+  await testDeepSeekKey(fakeKey);
+  globalThis.fetch = async () => new Response('', { status: 401 });
+  await assert.rejects(testDeepSeekKey(fakeKey), /未通过鉴权/);
   let modelReply: unknown = {kind:'answer',text:'依据相关制度回答',sourceIds:[1]};
   globalThis.fetch = async (url, init) => {
-    assert.equal(url, '/deepseek/chat/completions');
-    assert.equal(new Headers(init?.headers).get('authorization'), null);
+    assert.equal(url, 'https://api.deepseek.com/chat/completions');
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer ' + fakeKey);
     const body = JSON.parse(String(init?.body));
-    assert.ok(!String(init?.body).includes('DEEPSEEK_API_KEY'));
+    assert.ok(!String(init?.body).includes(fakeKey));
     assert.equal(body.model, 'deepseek-flash');
     assert.deepEqual(body.thinking, { type: 'disabled' });
     assert.equal(body.messages.length, 2);
@@ -80,7 +84,7 @@ try {
     const raw = 'data: ' + JSON.stringify({choices:[{delta:{content:JSON.stringify(modelReply)}}]}) + '\n\ndata: [DONE]\n\n';
     return new Response(raw, { headers: { 'content-type': 'text/event-stream' } });
   };
-  const related = { question:'志愿服务在综测里怎么加分', docs:[POLICY_DOC] };
+  const related = { question:'志愿服务在综测里怎么加分', docs:[POLICY_DOC], deepSeekKey:fakeKey };
   const direct = await answer(related);
   assert.equal(direct.content, '依据相关制度回答');
   assert.equal(direct.sources.length,1);
@@ -123,4 +127,4 @@ const { readKnowledgeFile } = await import('../src/lib/knowledgeFile');
 assert.equal(await readKnowledgeFile(new File(['\uFEFF第一条\r\n办理事项。'], '制度.txt')), '第一条\n办理事项。');
 assert.equal(await readKnowledgeFile(new File([new Uint8Array([0xd6,0xd0,0xce,0xc4])], '制度.md')), '中文');
 await assert.rejects(readKnowledgeFile(new File(['内容'], '制度.exe')), /请选择/);
-console.log('PASS: server-proxied DeepSeek call has no browser Authorization header or key body; UTF-8 and GB18030 policy text');
+console.log('PASS: direct DeepSeek authentication and no key in request body; UTF-8 and GB18030 policy text');
