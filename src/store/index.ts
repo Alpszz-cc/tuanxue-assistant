@@ -22,7 +22,6 @@ interface TxzsState extends DemoData {
   logout: () => void;
   resetDemoData: () => void;
   setAnswerMode: (mode: 'offline' | 'hermes') => void;
-  addQuestion: (studentId: string, message: ChatMessage) => void;
   finishAnswer: (student: MockUser, question: string, reply: AnswerResult) => string;
   escalateMessage: (student: MockUser, messageId: string, question: string) => void;
   feedback: (studentId: string, messageId: string, value: 'up' | 'down') => void;
@@ -78,28 +77,27 @@ export const useStore = create<TxzsState>()(
         const doc = ticketDocument(ticket);
         set((state) => ({ docs: [doc, ...state.docs], tickets: state.tickets.map((item) => item.id === id ? { ...item, addedToKb: true } : item) }));
       },
-      addQuestion: (studentId, message) => set((state) => ({ chats: { ...state.chats,
-        [studentId]: [...(state.chats[studentId] ?? []), message] } })),
       finishAnswer: (student, question, reply) => {
         const id = crypto.randomUUID();
         const ticketId = reply.escalated ? crypto.randomUUID() : undefined;
         const createdAt = Date.now();
-        // 回复、工单和咨询日志一次写入，避免跨窗口看到不一致的中间状态。
+        // 问题、回复、工单和咨询日志只在模型成功回答后一次写入，避免跨窗口看到不一致的中间状态。
         set((state) => ({
           chats: { ...state.chats, [student.id]: [...(state.chats[student.id] ?? []),
+            { id: crypto.randomUUID(), role: 'user', content: question, createdAt },
             { id, role: 'assistant', content: reply.content, sources: reply.sources,
-              escalated: reply.escalated, offlineFallback: reply.offlineFallback, ticketId, createdAt }] },
+              escalated: reply.escalated, kind: reply.kind, ticketId, createdAt }] },
           tickets: ticketId && reply.escalated ? [{ id: ticketId, studentId: student.id,
             studentName: student.name, question, aiAnswer: reply.content, category: reply.category,
             reason: reply.escalated, status: '待处理', createdAt }, ...state.tickets] : state.tickets,
-          qaLogs: [...state.qaLogs, { id, studentId: student.id, question, category: reply.category,
-            resolvedByAI: !reply.escalated, createdAt }],
+          qaLogs: reply.kind ? state.qaLogs : [...state.qaLogs, { id, studentId: student.id, question, category: reply.category,
+            resolvedByAI: !reply.escalated && !reply.needsFollowUp, createdAt }],
         }));
         return id;
       },
       escalateMessage: (student, messageId, question) => {
         const message = get().chats[student.id]?.find((item) => item.id === messageId);
-        if (!message || message.ticketId) return;
+        if (!message || message.ticketId || message.kind) return;
         const ticketId = crypto.randomUUID();
         set((state) => ({
           chats: { ...state.chats, [student.id]: state.chats[student.id].map((item) => item.id === messageId

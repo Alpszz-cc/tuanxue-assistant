@@ -27,13 +27,13 @@ export interface Notice {
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
+  kind?: 'identity' | 'out_of_scope';
   content: string;
   createdAt: number;
   sources?: { docId: string; title: string; snippet: string }[];
   escalated?: EscalateReason;
   ticketId?: string;
   feedback?: 'up' | 'down';
-  offlineFallback?: boolean;
 }
 
 export interface Ticket {

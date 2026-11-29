@@ -24,7 +24,7 @@ export default function Notices() {
     <Button style={{ marginBottom: 16 }} onClick={() => setChatOpen(true)}>从聊天记录生成通知</Button>
     <Modal title="从聊天记录生成通知" open={chatOpen} width={760} styles={{ body: { maxHeight: '65vh', overflowY: 'auto' } }} footer={draft ? <Button type="primary" onClick={() => { form.setFieldsValue({ title: draft.title, content: draftContent(draft), type: '通知', audience: '学生会干部', pinned: false }); setChatOpen(false); message.success('已填入表单，请核对后发布给学生会干部'); }}>填入发布表单</Button> : null} onCancel={() => { controller.current?.abort(); setChatOpen(false); }}>
       <Space orientation="vertical" style={{ width: '100%' }} size="middle">
-        <Typography.Text type="secondary">保留最终修改意见，整理通知、负责人和截止时间。离线模式支持内置示例。</Typography.Text>
+        <Typography.Text type="secondary">保留最终修改意见，整理通知、负责人和截止时间。未连接 Hermes 时仅可查看内置样例。</Typography.Text>
         <Button onClick={() => { setChat(EXAMPLE_CHAT); setDraft(null); }}>填入示例</Button>
         <Input.TextArea aria-label="群聊记录" value={chat} rows={7} maxLength={12000} onChange={(event) => { setChat(event.target.value); setDraft(null); }} />
         <Button type="primary" loading={generating} onClick={async () => {

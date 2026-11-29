@@ -3,6 +3,7 @@ import type { Category, KbDoc } from '../types';
 export interface SearchHit { docId: string; title: string; snippet: string; score: number; section?: string; nextLine?: string; previousLine?: string }
 // 通用领域词归一；不包含完整问题、答案映射或按测试题分支。
 const synonyms: [RegExp, string][] = [
+  [/国奖/g, '国家奖学金'], [/国励/g, '国家励志奖学金'], [/怎么评|怎样评|如何评|如何审核|怎么审/g, '评审'],
   [/([一二三])等奖学金/g, '$1等奖 奖学金'],
   [/截止时间|截止日期|截止|什么时候|何时|几点|几号|哪天/g, '时间'],
   [/交到|递交|提交|上交/g, '交'],
@@ -36,8 +37,10 @@ export function categoryOf(question: string): Category {
 }
 interface Segment { snippet: string; section?: string; nextLine?: string; previousLine?: string }
 export function documentSegments(doc: KbDoc): Segment[] {
-  const clauses = doc.content.match(/第[一二三四五六七八九十百\d]+条[^\n]*(?:\n(?!\s*\n|第[一二三四五六七八九十百\d]+条)[^\n]+)*/g);
-  if (clauses) return clauses.map((snippet) => ({ snippet: snippet.trim() }));
+  // Only headers at start of a line delimit clauses; keep blank-line-separated lists within the same clause.
+  const headers = [...doc.content.matchAll(/^[ \t　]*第[一二三四五六七八九十百零〇两\d]+条/gm)];
+  if (headers.length) return headers.map((header, i) =>
+    ({ snippet: doc.content.slice(header.index, headers[i + 1]?.index ?? doc.content.length).trim() }));
   if (/^[一二三四五六七八九十]+、/m.test(doc.content)) {
     let section = ''; const lines: Segment[] = [];
     for (const raw of doc.content.split('\n')) {

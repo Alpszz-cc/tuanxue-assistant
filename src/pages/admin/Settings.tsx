@@ -6,10 +6,6 @@ import { useStore } from '../../store';
 
 const { Title, Paragraph, Text } = Typography;
 
-/**
- * 设置页：保留离线演示说明与数据重置。
- * 问答模式切换与「测试连接」在第 5 步（接入 Hermes）时实现。
- */
 export default function Settings() {
   const { message } = App.useApp();
   const resetDemoData = useStore((s) => s.resetDemoData);
@@ -21,10 +17,10 @@ export default function Settings() {
     <div style={{ maxWidth: 640 }}>
       <Title level={4}>设置</Title>
 
-      <Card title="问答模式" style={{ marginBottom: 16 }}>
+      <Card title="群聊整理设置" style={{ marginBottom: 16 }}>
         <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-          <Radio.Group value={answerMode} onChange={(event) => useStore.getState().setAnswerMode(event.target.value)} options={[{ label: '离线演示', value: 'offline' }, { label: '智能体', value: 'hermes' }]} />
-          <Typography.Text type="secondary">演示推荐离线模式。智能体不可用时自动降级；连接参数在服务器环境变量中配置。</Typography.Text>
+          <Radio.Group value={answerMode} onChange={(event) => useStore.getState().setAnswerMode(event.target.value)} options={[{ label: '仅用内置样例', value: 'offline' }, { label: '智能体', value: 'hermes' }]} />
+          <Typography.Text type="secondary">这里只设置管理端的群聊整理。学生问答必须在学生端连接 DeepSeek，与此设置无关。</Typography.Text>
           <Button loading={testing} onClick={async () => { setTesting(true); try { const models = await testConnection(); setConnection({ ok: true, text: `连接成功：${models}` }); } catch (error) { setConnection({ ok: false, text: `连接失败：${error instanceof Error ? error.message : '网络不可用'}` }); } finally { setTesting(false); } }}>测试连接</Button>
           {connection ? <Alert type={connection.ok ? 'success' : 'error'} showIcon title={connection.text} /> : null}
         </Space>

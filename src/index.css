@@ -44,6 +44,9 @@ body {
 .student-heading h4 { margin: 0 0 4px; }
 .chat-bubbles { overflow: visible; max-height: none; }
 .chat-bubbles .ant-bubble-list-scroll-box { overflow: visible; }
+.chat-bubbles .ant-bubble-body { min-width: 0; }
+.chat-bubbles .ant-bubble-content, .chat-message-text { height: auto; max-height: none; overflow: visible; }
+.chat-message-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 .answer-footer { max-width: 100%; }
 .answer-footer .ant-actions { flex-wrap: wrap; }
 .chat-sender { position: sticky; bottom: 0; padding: 12px 0 8px; background: #fff; z-index: 2; margin-top: 20px; }
